@@ -1501,7 +1501,7 @@ const customGunSounds = {
   operator: createShotSoundPool('Assets/sounds/operator.mp3', 3)
 };
 
-let killCount = 0, noticeTimer = null, hitTimer = null, playerStepClock = 0, enemyStepClock = 0, masterVolume = 0.75;
+let killCount = 0, toastTimer = null, noticeTimer = null, hitTimer = null, playerStepClock = 0, enemyStepClock = 0, masterVolume = 0.75;
 function ensureAudio() {
   audio = audio || new (window.AudioContext || window.webkitAudioContext)();
   if (audio.state === 'suspended') audio.resume();
@@ -1756,7 +1756,7 @@ function playImpact(surface, point, dist) {
   } catch (e) {}
 }
 
-function toast(t, ms) { const el=$('toast'); el.textContent=t; if(noticeTimer) clearTimeout(noticeTimer); noticeTimer=setTimeout(()=>{if(el.textContent===t)el.textContent='';},ms||500); }
+function toast(t, ms) { const el=$('toast'); el.textContent=t; if(toastTimer) clearTimeout(toastTimer); toastTimer=setTimeout(()=>{if(el.textContent===t)el.textContent='';},ms||500); }
 function bestKey() { return 'vtm3d_best_range_' + $('difficulty').value; }
 function loadBest() { try { $('best').textContent = localStorage.getItem(bestKey()) || 0; } catch (e) { $('best').textContent = 0; } }
 function saveBest() {
@@ -1938,7 +1938,9 @@ function startGame() {
   level = LEVELS[$('difficulty').value];
   try { localStorage.setItem('vtm3d_name', $('name').value); } catch (e) {}
   startTime = performance.now(); lastSpawn = 0; state = 'playing'; showShortcutTip();
-  $('mainMenu').hidden = true;
+  $('mainMenu').hidden = true; $('restart').hidden = true; $('play').hidden = false;
+  $('settingsPanel').hidden = true; $('weaponPicker').hidden = true;
+  $('difficulty').disabled = true;
   hud(DURATION);
 }
 
@@ -1980,7 +1982,9 @@ function returnToMenu() {
   reloading = false; knifeAtk = null;
   $('title').textContent = 'Start Training Aim';
   $('info').textContent = 'Choose your training time and settings, then start aiming!';
-  $('play').textContent = 'Start Training Aim'; $('play').disabled = false;
+  $('play').textContent = 'Start Training Aim'; $('play').disabled = false; $('play').hidden = false;
+  $('difficulty').disabled = false;
+  $('settingsPanel').hidden = true; $('weaponPicker').hidden = true;
   $('restart').hidden = true; $('mainMenu').hidden = true;
   $('overlay').classList.remove('hidden');
   drawWorldTimer(DURATION); loadBest();
@@ -2000,8 +2004,9 @@ document.addEventListener('pointerlockchange', () => {
       const wantInf = Number($('duration').value) === 0;                    // the setting may have been changed while paused
       if (infinite && !wantInf) { DURATION = Number($('duration').value) || 30; startTime = performance.now(); }   // infinite -> timed: fresh timer
       else startTime += performance.now() - pauseAt;
+      bots.forEach(b => { b.userData.born += performance.now() - pauseAt; });
       infinite = wantInf; state = 'playing';
-      $('play').hidden = false;
+      $('settingsPanel').hidden = true; $('weaponPicker').hidden = true;
       $('title').textContent = 'Training';
     }
     else startGame();
@@ -2015,7 +2020,8 @@ document.addEventListener('pointerlockchange', () => {
         $('info').textContent = 'Adjust your settings, then press ESC again to return to training.';
         $('settingsPanel').hidden = false;
       }
-      $('play').hidden = true;
+      $('play').textContent = 'RESUME';
+      $('difficulty').disabled = true;               // one difficulty per run, so Best/Leaderboard stay fair
       $('restart').hidden = false;
       $('mainMenu').hidden = false;
     }
@@ -2056,9 +2062,9 @@ document.addEventListener('keydown', e => {
     try { document.exitPointerLock(); } catch (err) {}
   }
   keys[e.code] = true;
-  if (e.code === 'Digit1') equipSlot(1);
-  if (e.code === 'Digit2') equipSlot(2);
-  if (e.code === 'Digit3') equipSlot(3);
+  if (e.code === 'Digit1' && document.pointerLockElement === el) equipSlot(1);
+  if (e.code === 'Digit2' && document.pointerLockElement === el) equipSlot(2);
+  if (e.code === 'Digit3' && document.pointerLockElement === el) equipSlot(3);
   if (e.code === 'KeyR' && state === 'playing') startReload();
 });
 document.addEventListener('keyup', e => { keys[e.code] = false; });
@@ -2221,11 +2227,11 @@ function fire(now) {
 }
 
 // ---------- mode logic ----------
-function updateRange(now) {
+function updateRange(now, dt) {
   bots.slice().forEach(b => {
     if (now - b.userData.born > b.userData.life) { removeBot(b); return; }
   });
-  bots.forEach(b => { b.position.x += b.userData.vx * 0.016; if (Math.abs(b.position.x) > 14) b.userData.vx *= -1; });
+  bots.forEach(b => { b.position.x += b.userData.vx * dt; if (Math.abs(b.position.x) > 14) b.userData.vx *= -1; });
   if (bots.length < level.max && now - lastSpawn > level.gap) {
     let x, z, n = 0;
     do { x = (Math.random() - 0.5) * 24; z = -(8 + Math.random() * 30); n++; } while (nearCrate(x, z, 2.8) && n < 20);
@@ -2276,6 +2282,7 @@ function updateHold(now, dt) {
 
 function endGame() {
   state = 'over'; saveBest();
+  $('difficulty').disabled = false;
   const acc = shots ? Math.round(hits / shots * 100) : 0;
   $('title').textContent = 'Training Complete!';
   $('info').textContent = 'Score: ' + score + ' | Accuracy: ' + acc + '% | Headshots: ' + heads + ' | Best: ' + $('best').textContent;
@@ -2365,7 +2372,7 @@ function loop(now) {
     } else grounded = false;
     camera.position.y = eyeY + jumpY;
 
-    updateRange(now);
+    updateRange(now, dt);
     if(bots.some(b=>Math.abs(b.userData.vx||0)>.15)) { enemyStepClock += dt; if(enemyStepClock >= .72){ playSfx('enemyStep',.20); enemyStepClock=0; } }
 
     const left = infinite ? Infinity : DURATION - (now - startTime) / 1000;

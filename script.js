@@ -2171,6 +2171,7 @@ function fireShotgun(w) {
   perBot.forEach((e, bot) => { anyHit = true; if (e.head) anyHead = true; damageBot(bot, e.hit, false, e.dmg); });
   if (anyHit) {
     hits++; score += anyHead ? 150 : 50; if (anyHead) heads++;
+    fxScore(perBot.values().next().value.hit.point, anyHead ? 150 : 50);
     const h = $('hit'); h.className = 'show' + (anyHead ? ' head' : ''); setTimeout(() => h.className = '', 120);
     if (anyHead) toast('HEADSHOT', 400);
   }
@@ -2195,6 +2196,7 @@ function fire(now) {
   if (ammo[weapon] <= 0) { startReload(); return; }
   if (!infiniteAmmo) ammo[weapon]--;
   lastShot = lastFire = now; shots++; playGunshot(); weaponCycleSfx(w);
+    fxMuzzle();
   if (w.pellets) { fireShotgun(w); return; }
   const moving = ((keys.KeyW || keys.KeyA || keys.KeyS || keys.KeyD) && !walking() && !crouching()) || !grounded;
   let sp = moving ? 0.9 : (spray > 2 ? Math.min(0.45, (spray - 2) * 0.06) : 0);
@@ -2209,10 +2211,12 @@ function fire(now) {
   const worldHit = ray.intersectObjects(solidTargets, false)[0];
   const worldFirst = worldHit && (!botHit || worldHit.distance < botHit.distance);
   const hit = worldFirst ? null : botHit;
+    fxTracer(worldFirst ? worldHit.point : (botHit ? botHit.point : ray.ray.at(60, new THREE.Vector3())));
   if (worldFirst) bulletImpact(worldHit, ray.ray.direction);
   if (hit && hit.object.botRef) {
     const head = hit.object.userData.part === 'head';
     hits++; score += head ? 150 : 50; if (head) heads++;
+    fxScore(hit.point, head ? 150 : 50);
     damageBot(hit.object.botRef,hit,head,w.bodyDmg||1);
     const h = $('hit'); h.className = 'show' + (head ? ' head' : '');
     setTimeout(() => h.className = '', 120);
